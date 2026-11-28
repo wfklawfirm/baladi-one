@@ -12,12 +12,18 @@ async function change(formData: FormData) {
   if (a.length < 10) redirect("/staff/password?e=short");
   if (a !== b) redirect("/staff/password?e=mismatch");
   const { error } = await sb.auth.updateUser({ password: a });
-  if (error) redirect("/staff/password?e=failed");
-  await sb.rpc("staff_password_changed");
+  if (error) {
+    const c = (error as { code?: string }).code ?? "", m = error.message.toLowerCase();
+    redirect(`/staff/password?e=${c === "same_password" || m.includes("different from the old") ? "same" : c === "weak_password" || m.includes("weak") || m.includes("pwned") || m.includes("least") ? "weak" : c.includes("session") || m.includes("session") ? "session" : "failed"}`);
+  }
+  // the password is already changed here: finishing the flag must not bounce the person back to this form
+  let done = await sb.rpc("staff_password_changed");
+  if (done.error) done = await sb.rpc("staff_password_changed");
+  if (done.error) redirect("/staff/password?e=flag");
   redirect("/staff");
 }
 
-const ERR: Record<string, string> = { short: "كلمة المرور قصيرة. اكتب 10 أحرف على الأقل.", mismatch: "الكلمتان غير متطابقتين. اكتبهما مرة أخرى بالشكل نفسه.", failed: "لم نستطع حفظ الكلمة. جرّب كلمة أقوى، ومختلفة عن الكلمة المؤقتة." };
+const ERR: Record<string, string> = { short: "كلمة المرور قصيرة. اكتب 10 أحرف على الأقل.", mismatch: "الكلمتان غير متطابقتين. اكتبهما مرة أخرى بالشكل نفسه.", same: "الكلمة الجديدة هي نفسها الكلمة المؤقتة. اختر كلمة مختلفة.", weak: "رفض النظام هذه الكلمة لأنها ضعيفة أو شائعة أو معروفة التسرب. اكتب عبارة أطول بكلمات وأرقام لا يسهل تخمينها.", session: "انتهت جلسة الدخول. سجّل الدخول من جديد بالكلمة المؤقتة ثم اختر كلمتك.", flag: "حُفظت كلمتك الجديدة، لكن تعذّر إنهاء الخطوة. سجّل الخروج ثم ادخل بكلمتك الجديدة.", failed: "لم نستطع حفظ الكلمة. جرّب كلمة أقوى، ومختلفة عن الكلمة المؤقتة." };
 
 export default async function PasswordPage({ searchParams }: { searchParams: Promise<{ e?: string }> }) {
   await requireStaff({ allowPasswordChange: true });
