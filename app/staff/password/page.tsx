@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { requireStaff } from "@/lib/supabase-server";
+import SubmitOnce from "./SubmitOnce";
 import { Intro, Field, Notice, Explain, CONTROL, BTN_PRIMARY } from "@/components/simple/kit";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +14,14 @@ async function change(formData: FormData) {
   if (a !== b) redirect("/staff/password?e=mismatch");
   const { error } = await sb.auth.updateUser({ password: a });
   if (error) {
+    // the same request can arrive twice (double click / replay): the first one already changed the password and cleared the flag, so the repeat is not an error
+    if ((error as { code?: string }).code === "same_password") {
+      for (let i = 0; i < 4; i++) {
+        const { data: rows } = await sb.from("staff_member").select("must_change_password");
+        if ((rows ?? []).length && (rows ?? []).every((r: { must_change_password: boolean }) => !r.must_change_password)) redirect("/staff");
+        await new Promise((r) => setTimeout(r, 400));
+      }
+    }
     const c = (error as { code?: string }).code ?? "", m = error.message.toLowerCase();
     redirect(`/staff/password?e=${c === "same_password" || m.includes("different from the old") ? "same" : c === "weak_password" || m.includes("weak") || m.includes("pwned") || m.includes("least") ? "weak" : c.includes("session") || m.includes("session") ? "session" : "failed"}`);
   }
@@ -36,7 +45,7 @@ export default async function PasswordPage({ searchParams }: { searchParams: Pro
         <Field label="كلمة السرّ الجديدة" hint="10 أحرف أو أكثر. الأفضل أن تجمع كلمات وأرقامًا." example="بيتي-بالجبل-2026" required><input type="password" name="password" required minLength={10} autoComplete="new-password" dir="ltr" className={CONTROL} /></Field>
         <Field label="اكتبها مرة ثانية" hint="للتأكد أنك كتبتها بشكل صحيح." required><input type="password" name="confirm" required minLength={10} autoComplete="new-password" dir="ltr" className={CONTROL} /></Field>
         <Explain term="كلمة سرّ مؤقتة">كلمة أعطاك إياها المسؤول لتدخل أول مرة فقط. لهذا يطلب منك التطبيق استبدالها بكلمتك الخاصة.</Explain>
-        <button className={`${BTN_PRIMARY} w-full`}>حفظ ومتابعة</button>
+        <SubmitOnce className={`${BTN_PRIMARY} w-full`}>حفظ ومتابعة</SubmitOnce>
       </form>
     </main>
   );
