@@ -1,5 +1,5 @@
 import { guard } from "@/lib/brain/guard";
-import { ask, type Turn } from "@/lib/brain/rag";
+import { ask, withUsage, type Turn } from "@/lib/brain/rag";
 import { supabaseServer } from "@/lib/supabase-server";
 import { parsePeriod } from "@/lib/ops";
 import { loadOps, opsFacts } from "@/lib/opsData";
@@ -11,6 +11,10 @@ import { platformFacts } from "@/lib/brain/platformFacts";
 import { buildLegalPrompt, isLegalQuestion, selectRules, type RuleCtx } from "@/lib/legalContext";
 
 export const maxDuration = 60;
+/** Metering must never break an answer: failures are swallowed. */
+async function recordUsage(tin: number, tout: number) {
+  try { const sb = await supabaseServer(); await sb.rpc("ai_usage_record", { p_in: tin, p_out: tout }); } catch { /* best effort */ }
+}
 const PROC_LIMITS = "\n\n## حدود التحقق\n- اعتمدتُ على السجلات المقروءة وفق صلاحياتك وقت السؤال؛ ما لم يُسجَّل في النظام لا أعرفه.\n- السقوف والمهل والمواد القانونية الواردة في النظام بانتظار المراجعة القانونية؛ لا أعدّ أي مهلة أو سقف مؤكَّدًا.\n- أنا أقترح وأصوغ مسودات فقط؛ الاعتماد واختيار الفائز والتوقيع للجهات المختصة من البشر.";
 export async function POST(req: Request) {
   const g = await guard(); if (!g.ok) return g.res;
@@ -80,7 +84,12 @@ export async function POST(req: Request) {
     }
   } catch { /* note is optional */ }
   try {
-    const r = await ask(query, history, { noClarify: b?.noClarify === true || facts !== undefined, facts, legalPrompt, authority, authorityMeta });
+    const run = () => ask(query, history, { noClarify: b?.noClarify === true || facts !== undefined, facts, legalPrompt, authority, authorityMeta });
+    let metered: Awaited<ReturnType<typeof withUsage<Awaited<ReturnType<typeof ask>>>>>;
+    try { metered = await withUsage(run); }
+    catch (e) { const u = (e as { usage?: { in: number; out: number } }).usage; if (u && (u.in || u.out)) await recordUsage(u.in, u.out); throw e; }
+    await recordUsage(metered.tokensIn, metered.tokensOut);
+    const r = metered.value;
     // procurement answers must always carry the verification limits, whatever the model wrote
     if (isProc && "answer" in r && typeof r.answer === "string" && !r.answer.includes("حدود التحقق")) r.answer += PROC_LIMITS;
     return Response.json(r);

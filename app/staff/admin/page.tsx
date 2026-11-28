@@ -18,6 +18,7 @@ export default async function AdminHub() {
     loadList(sb, "display_setting", "screensaver_enabled,idle_seconds"),
   ]);
   const { data: isOwner } = await sb.rpc("is_platform_owner");
+  const { data: hasAccess } = await sb.rpc("has_platform_access");
   const trialN = isOwner === true ? ((await sb.rpc("trial_leads")).data ?? []).length : 0;
   const fin = (s: string) => ["replied", "sent", "closed"].includes(s);
   const late = (rows: { due_on?: string | null; deadline_on?: string | null; done?: boolean; status?: string }[], key: "due_on" | "deadline_on", done: (r: any) => boolean) =>
@@ -34,6 +35,8 @@ export default async function AdminHub() {
     ...(isOwner === true ? [{ href: "/staff/admin/ppa-review", Icon: ShieldCheck, title: "مراجعة نصوص هيئة الشراء العام", sub: "اعتماد أو رفض كل نص بعد مقابلته بالأصل (لحساب WFK فقط)", m: false, n: 0, nl: "", late: 0 }] : []),
     ...(isOwner === true ? [{ href: "/staff/admin/embeddings", Icon: ShieldCheck, title: "فهرس البحث الدلالي", sub: "توليد الـ embeddings للنصوص القانونية الجديدة (لحساب WFK فقط)", m: false, n: 0, nl: "", late: 0 }] : []),
     ...(isOwner === true ? [{ href: "/staff/admin/assistant-eval", Icon: ShieldCheck, title: "اختبار المساعد الذكي", sub: "تشغيل أسئلة فحص على المساعد الفعلي (لحساب WFK فقط)", m: false, n: 0, nl: "", late: 0 }] : []),
+    ...(hasAccess === true ? [{ href: "/staff/admin/subscriptions", Icon: Building2, title: "اشتراكات البلديات", sub: "تسجيل بلدية جديدة، مدة الاشتراك، حصة المساعد الذكي (للمالك والمشغّل)", m: false, n: 0, nl: "", late: 0 }] : []),
+    ...(isOwner === true ? [{ href: "/staff/admin/operators", Icon: IdCard, title: "مشغّلو المنصة", sub: "من يتابع التسجيل والاشتراكات معك (لحساب WFK فقط)", m: false, n: 0, nl: "", late: 0 }] : []),
     ...(isOwner === true ? [{ href: "/staff/admin/trial-leads", Icon: QrCode, title: "سجل تجربة المساعد الذكي", sub: "من سجّل رقمه عبر الرمز لتجربة 3 أيام (لحساب WFK فقط)", m: false, n: trialN, nl: "مسجّل", late: 0 }] : []),
   ];
   return (

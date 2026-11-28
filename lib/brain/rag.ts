@@ -1,6 +1,7 @@
 import { auditGuards, dropSuperseded, mustRefuseRuling, isRulingQuestion, isProcurementTopic, sourceTier, NO_AUTHORITY_NOTE, RULING_FORMAT, answerMode, NO_DRAFT_RULE, stripDrafts, groundedFallback } from "./assistantGuards";
 import { issueYear, newestFirst, yearLabel } from "./recency";
 import "server-only";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { SYSTEM_PROMPT, ANALYSIS_SYSTEM_PROMPT, MUNICIPAL_LOCK, TEMPLATE_RULES } from "./prompts";
 import { graphNotes } from "./legalGraph";
 import { CLAIMS_SYSTEM, parseClaims, blockingClaims, computeConfidence, LEVEL_AR, type AuthMeta, type Claim } from "./claims";
@@ -39,10 +40,20 @@ export function normalizeArabic(t: string) {
 }
 export const classify = (q: string): "mini" | "full" => (q.trim().length > 120 || COMPLEX.some((k) => q.toLowerCase().includes(k)) ? "full" : "mini");
 
+const usageStore = new AsyncLocalStorage<{ in: number; out: number }>();
+/** Runs fn and returns its result with the real OpenAI token counts (prompt/completion) of every call made inside it. Used for per-municipality metering. */
+export async function withUsage<T>(fn: () => Promise<T>): Promise<{ value: T; tokensIn: number; tokensOut: number }> {
+  const u = { in: 0, out: 0 };
+  const value = await usageStore.run(u, fn).catch((e) => { throw Object.assign(e instanceof Error ? e : new Error(String(e)), { usage: u }); });
+  return { value, tokensIn: u.in, tokensOut: u.out };
+}
 async function openai(path: string, body: unknown) {
   const r = await fetch(`https://api.openai.com/v1/${path}`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${process.env.OPENAI_API_KEY}` }, body: JSON.stringify(body) });
   if (!r.ok) throw new Error(`OpenAI ${r.status}`);
-  return r.json();
+  const j = await r.json();
+  const st = usageStore.getStore();
+  if (st && j?.usage) { st.in += Number(j.usage.prompt_tokens ?? 0) || 0; st.out += Number(j.usage.completion_tokens ?? 0) || 0; }
+  return j;
 }
 export async function embedTexts(texts: string[]): Promise<number[][]> {
   const j = await openai("embeddings", { model: EMBED_MODEL, input: texts.map((t) => normalizeArabic(t).slice(0, 8000)), dimensions: EMBED_DIMS });
