@@ -19,6 +19,8 @@ export default async function AdminHub() {
   ]);
   const { data: isOwner } = await sb.rpc("is_platform_owner");
   const { data: hasAccess } = await sb.rpc("has_platform_access");
+  const opsN = isOwner === true ? ((await sb.rpc("owner_list_operators")).data ?? []).length : 0;
+  const subsN = hasAccess === true ? ((await sb.rpc("op_list_subscriptions")).data ?? []).length : 0;
   const trialN = isOwner === true ? ((await sb.rpc("trial_leads")).data ?? []).length : 0;
   const fin = (s: string) => ["replied", "sent", "closed"].includes(s);
   const late = (rows: { due_on?: string | null; deadline_on?: string | null; done?: boolean; status?: string }[], key: "due_on" | "deadline_on", done: (r: any) => boolean) =>
@@ -35,8 +37,8 @@ export default async function AdminHub() {
     ...(isOwner === true ? [{ href: "/staff/admin/ppa-review", Icon: ShieldCheck, title: "مراجعة نصوص هيئة الشراء العام", sub: "اعتماد أو رفض كل نص بعد مقابلته بالأصل (لحساب WFK فقط)", m: false, n: 0, nl: "", late: 0 }] : []),
     ...(isOwner === true ? [{ href: "/staff/admin/embeddings", Icon: ShieldCheck, title: "فهرس البحث الدلالي", sub: "توليد الـ embeddings للنصوص القانونية الجديدة (لحساب WFK فقط)", m: false, n: 0, nl: "", late: 0 }] : []),
     ...(isOwner === true ? [{ href: "/staff/admin/assistant-eval", Icon: ShieldCheck, title: "اختبار المساعد الذكي", sub: "تشغيل أسئلة فحص على المساعد الفعلي (لحساب WFK فقط)", m: false, n: 0, nl: "", late: 0 }] : []),
-    ...(hasAccess === true ? [{ href: "/staff/admin/subscriptions", Icon: Building2, title: "اشتراكات البلديات", sub: "تسجيل بلدية جديدة، مدة الاشتراك، حصة المساعد الذكي (للمالك والمشغّل)", m: false, n: 0, nl: "", late: 0 }] : []),
-    ...(isOwner === true ? [{ href: "/staff/admin/operators", Icon: IdCard, title: "مشغّلو المنصة", sub: "من يتابع التسجيل والاشتراكات معك (لحساب WFK فقط)", m: false, n: 0, nl: "", late: 0 }] : []),
+    ...(hasAccess === true ? [{ href: "/staff/admin/subscriptions", Icon: Building2, title: "اشتراكات البلديات", sub: "تسجيل بلدية جديدة، مدة الاشتراك، حصة المساعد الذكي (للمالك والمشغّل)", m: false, n: subsN, nl: "بلدية", late: 0 }] : []),
+    ...(isOwner === true ? [{ href: "/staff/admin/operators", Icon: IdCard, title: "مشغّلو المنصة", sub: "من يتابع التسجيل والاشتراكات معك (لحساب WFK فقط)", m: false, n: opsN, nl: "مشغّل", late: 0 }] : []),
     ...(isOwner === true ? [{ href: "/staff/admin/trial-leads", Icon: QrCode, title: "سجل تجربة المساعد الذكي", sub: "من سجّل رقمه عبر الرمز لتجربة 3 أيام (لحساب WFK فقط)", m: false, n: trialN, nl: "مسجّل", late: 0 }] : []),
   ];
   return (
@@ -46,7 +48,7 @@ export default async function AdminHub() {
           <Link key={href} href={href} className="elev elev-hover flex min-h-[6rem] items-center gap-3.5 rounded-2xl border bg-background px-4 py-3 active:bg-muted">
             <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-accent text-primary"><Icon className="size-6" aria-hidden /></span>
             <span className="min-w-0 flex-1"><b className="block text-lg leading-snug">{title}</b><span className="block text-sm leading-6 text-muted-foreground">{sub}</span>
-              <span className="mt-1 flex flex-wrap gap-2 text-xs">{m ? <span className="rounded-full bg-muted px-2.5 py-0.5 font-bold">غير مفعّلة بعد</span> : <><span className="rounded-full bg-accent px-2.5 py-0.5 font-bold text-primary">{n} {nl}</span>{l > 0 && <span className="rounded-full bg-destructive/10 px-2.5 py-0.5 font-bold text-destructive">{l} فات موعده</span>}</>}</span></span>
+              <span className="mt-1 flex flex-wrap gap-2 text-xs">{m ? <span className="rounded-full bg-muted px-2.5 py-0.5 font-bold">غير مفعّلة بعد</span> : <>{nl && <span className="rounded-full bg-accent px-2.5 py-0.5 font-bold text-primary">{n} {nl}</span>}{l > 0 && <span className="rounded-full bg-destructive/10 px-2.5 py-0.5 font-bold text-destructive">{l} فات موعده</span>}</>}</span></span>
             <ChevronLeft className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           </Link>
         ))}
