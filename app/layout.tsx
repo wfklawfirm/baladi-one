@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Manrope, IBM_Plex_Sans_Arabic } from "next/font/google";
 import "./globals.css";
 import SiteNav from "@/components/SiteNav";
+import SignOutButton from "@/components/SignOutButton";
 import { AppSplashScreen } from "@/components/brand/AppSplashScreen";
 import { BrandMotionProvider } from "@/components/brand/BrandMotionProvider";
 import { SPLASH_FLAG } from "@/lib/brand-motion";
@@ -24,7 +25,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="min-h-dvh antialiased">
         <script dangerouslySetInnerHTML={{ __html: `try{if(sessionStorage.getItem("${SPLASH_FLAG}"))document.documentElement.classList.add("splash-done")}catch(e){}` }} />
         <AppSplashScreen />
-        <BrandMotionProvider><SiteNav />{children}</BrandMotionProvider>
+        <BrandMotionProvider><SiteNav /><SignOutButton />{children}</BrandMotionProvider>
       </body>
     </html>
   );
