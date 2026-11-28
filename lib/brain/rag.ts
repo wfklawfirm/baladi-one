@@ -7,6 +7,8 @@ import { graphNotes } from "./legalGraph";
 import { CLAIMS_SYSTEM, parseClaims, blockingClaims, computeConfidence, LEVEL_AR, type AuthMeta, type Claim } from "./claims";
 import { parseArticleRefs, topicRefs } from "./hybrid";
 import { decompose, coverageMatrix, uncoveredIssues } from "./issues";
+import { issueSearches, detectLegalConcepts, conceptRefs } from "./concepts";
+import { verifyAnswerLinks, capConfidence, splitUsedSources, type RegDoc, type LinkIssue } from "./citationGuard";
 import { authorityCitations } from "./citations";
 import { searchTerms } from "./supersession";
 import { auditDraft } from "./audit";
@@ -66,22 +68,36 @@ async function search(vec: number[], limit: number): Promise<Hit[]> {
   return (data ?? []).map((x: any) => ({ chunk_id: x.chunk_id, title: x.title, text: x.body, domain: x.domain, source: x.source, score: x.score }));
 }
 
-export async function retrieve(query: string, complexity: "mini" | "full", topK = 20): Promise<Hit[]> {
+export type Trace = { stages: Record<string, unknown>; ms: Record<string, number> };
+export async function retrieve(query: string, complexity: "mini" | "full", topK = 20, trace?: Trace): Promise<Hit[]> {
+  const t0 = Date.now(), lap = (k: string) => { if (trace) trace.ms[k] = Date.now() - t0; };
   const queries = expandQuery(query);
+  if (trace) trace.stages.queries = queries;
   const vecs = await embedTexts(queries);
+  lap("embed");
   const per = complexity === "mini" ? 8 : topK;
   const lists = await Promise.all(vecs.map((v) => search(v, per)));
   const best = new Map<string, Hit>();
   for (const h of lists.flat()) { const o = best.get(h.chunk_id); if (!o || h.score > o.score) best.set(h.chunk_id, h); }
+  if (trace) { trace.stages.vector = [...best.values()].map((h) => ({ id: h.chunk_id, title: h.title.slice(0, 60), score: Math.round(h.score * 1000) / 1000 })); lap("vector"); }
   // hybrid legs: exact article lookup (high confidence) + full-text; both best-effort and never fatal
   try {
     const sb = await supabaseServer();
-    for (const r of [...parseArticleRefs(query), ...topicRefs(query)]) {
+    const refs = [...parseArticleRefs(query), ...topicRefs(query)];
+    if (trace) { trace.stages.concepts = detectLegalConcepts(query).map((c) => c.id); trace.stages.forcedRefs = refs.map((r) => `${r.law}:${r.article}`); }
+    for (const r of refs) {
       const { data } = await sb.rpc("law_article_lookup", { p_law: r.law, p_article: r.article });
       for (const x of data ?? []) best.set(x.chunk_id, { chunk_id: x.chunk_id, title: x.title, text: x.body, domain: "D01", source: "law_library", score: 0.9 });
     }
+    lap("forced");
     const { data: fts } = await sb.rpc("law_fts_search", { p_query: query, p_limit: 12 });
     for (const x of fts ?? []) if (x.source === STATUTE_SOURCE && !best.has(x.chunk_id)) best.set(x.chunk_id, { chunk_id: x.chunk_id, title: x.title, text: x.body, domain: x.domain, source: x.source, score: 0.3 });
+    if (trace) trace.stages.fts = (fts ?? []).map((x: any) => x.chunk_id);
+    // multi-issue retrieval: every detected legal issue is also searched on its own phrase (a compound question is never one blob)
+    const per = await Promise.all(issueSearches(query).map(async (i) => ({ i, r: (await sb.rpc("law_fts_search", { p_query: i.phrase, p_limit: 6 })).data ?? [] })));
+    for (const { r } of per) for (const x of r) if (x.source === STATUTE_SOURCE && !best.has(x.chunk_id)) best.set(x.chunk_id, { chunk_id: x.chunk_id, title: x.title, text: x.body, domain: x.domain, source: x.source, score: 0.3 });
+    if (trace) trace.stages.issueSearches = per.map(({ i, r }) => ({ issue: i.issue, hits: r.map((x: any) => x.chunk_id) }));
+    lap("fts");
   } catch { /* vector results still apply */ }
   return [...best.values()].sort((a, b) => b.score - a.score).slice(0, per + 10);
 }
@@ -147,8 +163,14 @@ export async function ask(query: string, history: Turn[], opts: { noClarify?: bo
     if (questions.length) return { clarify: questions };
   }
   const complexity = classify(query);
+  const trace: Trace = { stages: { originalQuery: query, complexity }, ms: {} };
+  const T0 = Date.now();
   let chunks: Hit[] = [];
-  try { chunks = filterAndRank(await retrieve(query, complexity, 20)); } catch { /* no sources → refuse below */ }
+  let retrievedAll: Hit[] = [];
+  try { retrievedAll = await retrieve(query, complexity, 20, trace); chunks = filterAndRank(retrievedAll); } catch (e) { trace.stages.retrieveError = String((e as Error)?.message ?? e).slice(0, 120); }
+  trace.ms.retrieveTotal = Date.now() - T0;
+  trace.stages.selected = chunks.map((c) => ({ id: c.chunk_id, title: c.title.slice(0, 70), score: Math.round(c.score * 1000) / 1000 }));
+  trace.stages.rejectedByFilter = retrievedAll.filter((h) => !chunks.includes(h)).map((h) => ({ id: h.chunk_id, title: h.title.slice(0, 60), score: Math.round(h.score * 1000) / 1000 }));
   // layer 2: with in-force PPA texts present, older books/summaries are removed from the context for procurement topics
   chunks = dropSuperseded(chunks, query, !!opts.authority);
   // layer 4: a categorical ruling on procurement with no in-force text → no model call, fixed safe notice
@@ -232,13 +254,32 @@ export async function ask(query: string, history: Turn[], opts: { noClarify?: bo
   }
   if (v.soft.length && answer !== REFUSAL) answer += `\n\n> ملاحظات التدقيق (غير متحقَّق منها في المصادر): ${v.soft.slice(0, 3).join("؛ ")}. راجع النص الرسمي.`;
   if (ungrounded && answer !== REFUSAL) answer = DISCLAIMER + answer;
-  // structured citations: authority documents with a supporting excerpt + retrieved law chunks that carry real text (no empty sources)
-  const cites = [...authorityCitations(opts.authorityMeta ?? [], searchTerms(query)), ...makeSources(chunks).filter((x) => x.preview.trim().length >= 25)];
-  if (opts.authorityMeta?.length && answer !== REFUSAL) {
-    const rep = computeConfidence(opts.authorityMeta, lastClaims);
-    return { answer: answer || REFUSAL, sources: cites, confidence: rep.overall, confidence_detail: { extraction: LEVEL_AR[rep.extraction], inference: LEVEL_AR[rep.inference], in_force: LEVEL_AR[rep.in_force] } };
-  }
-  return { answer: answer || REFUSAL, sources: cites, confidence: confidence(chunks) };
+  // citation integrity: links in the answer must come from database rows and belong to the law named beside them
+  const registry: RegDoc[] = (opts.authorityMeta ?? []).map((m) => ({ title: m.title, url: m.url ?? null }));
+  let linkIssues: LinkIssue[] = [];
+  try {
+    const ids = [...new Set(chunks.map((c) => c.chunk_id.split(":")[0]))];
+    if (ids.length) {
+      const sbr = await supabaseServer();
+      const { data: us } = await sbr.from("law_chunk").select("title,source_url").in("law_id", ids).not("source_url", "is", null).limit(200);
+      for (const u of us ?? []) registry.push({ title: u.title as string, url: u.source_url as string });
+    }
+  } catch { /* registry from authority documents only */ }
+  { const vl = verifyAnswerLinks(answer, registry); answer = vl.answer; linkIssues = vl.issues; }
+  trace.stages.linkIssues = linkIssues;
+  const allCites = [...authorityCitations(opts.authorityMeta ?? [], searchTerms(query)), ...makeSources(chunks).filter((x) => x.preview.trim().length >= 25)];
+  // public sources = only those the answer relies on; the rest go to the owner debug trace
+  const { used, unused } = splitUsedSources(allCites, answer);
+  const cites = used;
+  trace.stages.unusedSources = unused.map((c) => c.title.slice(0, 70));
+  trace.ms.total = Date.now() - T0;
+  const forced = conceptRefs(query), have = new Set(chunks.map((c) => c.chunk_id));
+  const primaryFound = !forced.length || forced.some((r) => [...have].some((id) => id.startsWith(`${r.law}:${r.article}`) || id === `${r.law}:${r.article}`));
+  const baseLevel = opts.authorityMeta?.length && answer !== REFUSAL ? computeConfidence(opts.authorityMeta, lastClaims).overall : confidence(chunks);
+  const cap = capConfidence(baseLevel as "high" | "medium" | "low", { primaryFound, uncoveredIssues: GAPS.length, linkIssues: linkIssues.length, actualAnswer: answer !== REFUSAL });
+  trace.stages.confidenceCap = cap;
+  const detail = opts.authorityMeta?.length && answer !== REFUSAL ? (() => { const rep = computeConfidence(opts.authorityMeta, lastClaims); return { extraction: LEVEL_AR[rep.extraction], inference: LEVEL_AR[rep.inference], in_force: LEVEL_AR[rep.in_force] }; })() : undefined;
+  return { answer: answer || REFUSAL, sources: cites, confidence: cap.level === "insufficient" ? "low" as const : cap.level, evidence: cap.level === "insufficient" ? "أدلة غير كافية للاستنتاج" : undefined, confidence_reasons: cap.reasons, confidence_detail: detail, debug: trace };
 }
 
 /** Read a citizen request / uploaded document against the law and produce findings + ready-to-sign decision options. */

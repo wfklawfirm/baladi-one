@@ -3,7 +3,7 @@ import { useState } from "react";
 
 type Case = { id: string; q: string; must_match?: string[]; must_not_match?: string[]; group?: string; verdict?: string; needs_citation?: boolean };
 type Src = { preview?: string; excerpt?: string; url?: string | null; status?: string };
-type Out = { answer: string; sources: Src[]; confidence?: string };
+type Out = { answer: string; sources: Src[]; confidence?: string; debug?: unknown; evidence?: string };
 type Res = { id: string; q: string; ok: boolean; why: string[]; answer: string; group?: string; v?: string };
 const verdictOf = (a: string) => (/^\s*(?:\*\*)?(?:الجواب:\s*)?(?:لا\b|محظور|يحظر|يستثن)/.test(nz(a)) ? "deny" : /^\s*(?:\*\*)?(?:الجواب:\s*)?(?:نعم|يحق|يجوز)/.test(nz(a)) ? "yes" : "other");
 const nz = (t: string) => t.replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/[ً-ْـ]/g, "");
@@ -12,7 +12,7 @@ async function run(q: string): Promise<Out> {
   const r = await fetch("/api/brain/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ query: q, history: [], noClarify: true }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j?.error ?? `HTTP ${r.status}`);
-  return { answer: String(j.answer ?? (j.clarify ? `[توضيح] ${j.clarify.join(" / ")}` : "")), sources: Array.isArray(j.sources) ? j.sources : [], confidence: j.confidence };
+  return { answer: String(j.answer ?? (j.clarify ? `[توضيح] ${j.clarify.join(" / ")}` : "")), sources: Array.isArray(j.sources) ? j.sources : [], confidence: j.confidence, debug: j.debug, evidence: j.evidence };
 }
 function check(c: Case, o: Out): string[] {
   const a = o.answer, why: string[] = [], t = nz(a);
@@ -34,7 +34,7 @@ export default function EvalRunner({ cases }: { cases: Case[] }) {
     }
     setBusy(false);
   }
-  async function one() { if (!free.trim()) return; setBusy(true); setFreeAns("…"); try { setFreeAns((await run(free)).answer); } catch (e) { setFreeAns((e as Error).message); } setBusy(false); }
+  async function one() { if (!free.trim()) return; setBusy(true); setFreeAns("…"); try { { const o = await run(free); setFreeAns(`${o.answer}\n\n— الثقة: ${o.evidence ?? o.confidence ?? "—"} · المصادر المعروضة: ${o.sources.length}${o.debug ? `\n\n=== أثر الاسترجاع والتحقق (للمالك) ===\n${JSON.stringify(o.debug, null, 1)}` : ""}`); } } catch (e) { setFreeAns((e as Error).message); } setBusy(false); }
   const pass = res.filter((r) => r.ok).length;
   const groups = [...new Set(res.filter((r) => r.group).map((r) => r.group!))].map((g) => ({ g, vs: [...new Set(res.filter((r) => r.group === g).map((r) => r.v))] }));
   return (

@@ -2,6 +2,7 @@ import { issueYear } from "./recency";
 import { isProcurementQuery } from "./legalGraph";
 import { instrumentKind, KIND_AR, RANK } from "./hierarchy";
 import type { AuthMeta } from "./claims";
+import { belongsToTopic } from "./citationGuard";
 // "Latest in-force instrument prevails". For procurement questions the assistant is told which instruments are newest, and that older municipal-law-era
 // sources cannot decide procurement-committee questions. No legal content is hard-coded here: only what the legal source register itself holds.
 const LEGACY_TOPIC = /لجنة (?:الشراء|التلزيم|المناقصات|الاستلام|استلام)|لجان (?:الشراء|التلزيم|المناقصات)|عضو(?:ية)? في لجنة|مناقصة|مناقصات|تلزيم|استدراج|شراء عام|الشراء العام|تضارب مصالح|تعارض مصالح/;
@@ -38,7 +39,8 @@ type Row = { verification_status?: string; title: string; category: string; publ
 /** Distinct documents from chunk rows (best-match order kept), ordered by legal RANK first and, within a rank, newest ISSUE year first. */
 export function ppaMeta(rows: Row[] | null): AuthMeta[] {
   const by = new Map<string, AuthMeta>();
-  for (const r of (rows ?? []).slice(0, 12)) {
+  // a document of another law (e.g. the tax-procedures law, which the library files under «قوانين») is not offered as procurement authority
+  for (const r of (rows ?? []).filter((x) => belongsToTopic(x.title, "procurement")).slice(0, 12)) {
     const k = instrumentKind(r.category, r.title), o = by.get(r.title);
     if (o) { if (o.excerpt.length < 3500) o.excerpt += `\n${r.body.slice(0, 1300)}`; continue; }
     by.set(r.title, { title: r.title, kind: k, kindAr: KIND_AR[k], rank: RANK[k], year: issueYear(r.title, r.published_on), url: r.source_url, quality: r.text_quality, status: (["verified", "pending_review"].includes(r.verification_status ?? "") ? r.verification_status : "pending_review") as AuthMeta["status"], excerpt: r.body.slice(0, 1300), category: r.category });

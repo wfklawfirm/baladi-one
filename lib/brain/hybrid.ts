@@ -22,6 +22,7 @@ export function parseArticleRefs(query: string): ArticleRef[] {
   return out;
 }
 
+import { conceptRefs } from "./concepts";
 // topic → extra instruments that must be fetched by id (the vector index has no embedding for text added later)
 const TOPIC_LAWS: { re: RegExp; ref: ArticleRef }[] = [
   { re: /سقف|السقوف|مليار|ضمان\s+العرض|بالفاتوره|طلب\s+عروض|خطه\s+الشراء|دفع\s+قيمه\s+العقد/, ref: { law: "PROC-14063", article: 1 } },
@@ -45,4 +46,9 @@ const TOPIC_LAWS: { re: RegExp; ref: ArticleRef }[] = [
   { re: /رسم\s+صيانه\s+(?:المجارير|مجارير)|مجارير\s+وارصفه/, ref: { law: "MUN-21-2025", article: 2 } },
   { re: /تضاعف\s+الرسوم|الرسوم\s+المقطوعه/, ref: { law: "MUN-21-2025", article: 1 } },
 ];
-export const topicRefs = (query: string): ArticleRef[] => TOPIC_LAWS.filter((t) => t.re.test(nz(query))).map((t) => t.ref);
+/** Fixed keyword routes + general legal-concept routes (data/legal_concepts.json), de-duplicated. */
+export const topicRefs = (query: string): ArticleRef[] => {
+  const all = [...TOPIC_LAWS.filter((t) => t.re.test(nz(query))).map((t) => t.ref), ...conceptRefs(query)];
+  const seen = new Set<string>();
+  return all.filter((r) => { const k = `${r.law}:${r.article}`; if (seen.has(k)) return false; seen.add(k); return true; });
+};

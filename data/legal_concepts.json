@@ -1,0 +1,20 @@
+{
+  "_note": "General legal-situation concepts. A concept turns everyday wording (in normalised Arabic: no hamza/ta-marbuta/ya variants) into the instruments and articles that must be fetched by id, plus one independent search phrase per issue. These are retrieval routes, not answers; no legal value is stored here. Every route must point at an article that exists in law_chunk (checked by lib/brain/concepts.test.ts against the route table).",
+  "concepts": [
+    { "id": "emergency_hazard", "issue": "A. إزالة خطر على السلامة العامة/الحالة الطارئة", "match": "انهار|انهيار|تصدع|خطر\\s+(?:على|يهدد|داهم)|يشكل\\s+خطر|خطرا|يهدد|تهدد|سلامه\\s+(?:ال)?(?:عامه|سكان)|كارثه|كارثي|طارئ|طوارئ|استعجال|مستعجل|فيضان|سيول|انجراف|حائط\\s+دعم|جدار\\s+دعم|امطار",
+      "routes": [ { "law": "PROC-244", "article": 46 }, { "law": "PROC-244", "article": 62 }, { "law": "MUN-118", "article": 74 } ],
+      "search": "حالات الطوارئ والإغاثة حدث كارثي غير متوقع اتفاق رضائي الجهة الشارية" },
+    { "id": "direct_assignment", "issue": "B. شروط طريقة الشراء الاستثنائية (تكليف مباشر بلا مناقصة)", "match": "مباشره|بدون\\s+مناقصه|دون\\s+مناقصه|من\\s+غير\\s+مناقصه|تكليف\\s+(?:ال)?(?:متعهد|مقاول)|تلزيم\\s+مباشر|احاله\\s+مباشره|اتفاق\\s+رضائي|رضائي|بالتراضي|تراضي",
+      "routes": [ { "law": "PROC-244", "article": 46 }, { "law": "PROC-244", "article": 62 } ],
+      "search": "شروط الاتفاق الرضائي إجراءات التعاقد بالاتفاق الرضائي إشعار الشراء المنصة الإلكترونية" },
+    { "id": "expenditure_authority", "issue": "C. صلاحية رئيس البلدية في عقد النفقة", "match": "رئيس\\s+(?:ال)?بلديه.*(?:يكلف|تكليف|يعقد|عقد|ينفق|انفاق|صرف|مليون|مليار)|عقد\\s+النفق|(?:مليون|مليار)\\s+ليره|قيمه\\s+(?:ال)?عقد",
+      "routes": [ { "law": "MUN-21-2025", "article": 3 }, { "law": "MUN-118", "article": 74 } ],
+      "search": "قيمة عقد النفقة المسموح به لرئيس البلدية والمجلس البلدي" },
+    { "id": "financial_approval", "issue": "D. الموافقات الإدارية والمالية (الاعتماد والتصديق)", "match": "اعتماد\\s+مالي|تجاوز\\s+الاعتماد|كفايه\\s+الاعتماد|وجود\\s+اعتماد|تصديق|مصادقه|سلطه\\s+الوصايه|رقابه\\s+مسبقه",
+      "routes": [ { "law": "MUN-21-2025", "article": 3 }, { "law": "MUN-118", "article": 74 } ],
+      "search": "الأمر بصرف الميزانية البلدية الاعتماد المالي التصديق الرقابة" },
+    { "id": "publication_receipt", "issue": "F. النشر والتوثيق والاستلام", "match": "نشر\\s+(?:ال)?(?:نتائج|عقد|اشعار)|اعلان\\s+مسبق|اشعار\\s+(?:ب)?الشراء|منصه\\s+(?:الكترونيه|الشراء)",
+      "routes": [ { "law": "PROC-244", "article": 62 } ],
+      "search": "نشر نتائج الشراء المنصة الإلكترونية المركزية استلام الأشغال محضر" }
+  ]
+}

@@ -44,7 +44,8 @@ export function Md({ children }: { children: string }) {
 export const CONF: Record<string, string> = { high: "نثق بهذه الإجابة كثيرًا", medium: "نثق بها بدرجة متوسطة", low: "تحقق منها قبل الاعتماد عليها" };
 export type Src = { title: string; preview: string; domain: string; score: number; url?: string | null; status?: string; year?: number | null; quality?: string | null; excerpt?: string };
 export type ConfDetail = { extraction: string; inference: string; in_force: string };
-export function Sources({ list, confidence, detail }: { list: Src[]; confidence?: string; detail?: ConfDetail }) {
+export function Sources({ list, confidence, detail, evidence, reasons }: { list: Src[]; confidence?: string; detail?: ConfDetail; evidence?: string; reasons?: string[] }) {
+  if (evidence) return <p role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-base text-amber-900"><b>{evidence}</b>{reasons?.length ? ` — ${reasons.join("؛ ")}` : ""}. راجع النص الرسمي أو مختصًا قبل الاعتماد.</p>;
   if (!list?.length) return null;
   return (
     <details className="rounded-xl border bg-background p-3 text-base">
@@ -55,8 +56,13 @@ export function Sources({ list, confidence, detail }: { list: Src[]; confidence?
   );
 }
 
+/** Never hangs: aborts after 75 s (the server limit is 60 s) and says so, instead of staying in «loading». */
 export async function callBrain<T>(url: string, init: RequestInit): Promise<T> {
-  const r = await fetch(url, init);
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 75_000);
+  let r: Response;
+  try { r = await fetch(url, { ...init, signal: ctl.signal }); }
+  catch (e) { throw new Error((e as Error)?.name === "AbortError" ? "استغرق الطلب وقتًا أطول من المسموح ولم يصل جواب" : "تعذّر الاتصال بالمساعد"); }
+  finally { clearTimeout(timer); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || "حدث خطأ، حاول مجدداً");
   return j as T;

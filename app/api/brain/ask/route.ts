@@ -89,7 +89,9 @@ export async function POST(req: Request) {
     try { metered = await withUsage(run); }
     catch (e) { const u = (e as { usage?: { in: number; out: number } }).usage; if (u && (u.in || u.out)) await recordUsage(u.in, u.out); throw e; }
     await recordUsage(metered.tokensIn, metered.tokensOut);
-    const r = metered.value;
+    const r = metered.value as Record<string, unknown>;
+    // the retrieval/verification trace is for the platform owner only
+    if ("debug" in r) { let owner = false; try { owner = (await (await supabaseServer()).rpc("is_platform_owner")).data === true; } catch { /* no debug */ } if (!owner) delete r.debug; }
     // procurement answers must always carry the verification limits, whatever the model wrote
     if (isProc && "answer" in r && typeof r.answer === "string" && !r.answer.includes("حدود التحقق")) r.answer += PROC_LIMITS;
     return Response.json(r);
