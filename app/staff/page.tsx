@@ -17,7 +17,7 @@ const ROLE_AR: Record<string, string> = { staff: "موظف البلدية", mayo
 export const dynamic = "force-dynamic";
 export const metadata = { title: "اليوم — BALADI ONE", referrer: "no-referrer" as const };
 
-async function signOut() { "use server"; const { supabaseServer } = await import("@/lib/supabase-server"); await (await supabaseServer()).auth.signOut(); redirect(`/m/${BRAND.slug}`); }
+async function signOut() { "use server"; const { hardSignOut } = await import("@/lib/supabase-server"); await hardSignOut(); redirect(`/m/${BRAND.slug}`); }
 
 export default async function StaffHome() {
   const { sb, memberships } = await requireStaff();

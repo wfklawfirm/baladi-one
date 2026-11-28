@@ -11,7 +11,7 @@ export const metadata = { title: "المزيد — BALADI ONE", referrer: "no-re
 type Item = { href: string; Icon: typeof Bot; title: string; sub: string; external?: boolean };
 type Group = { title: string; items: Item[] };
 
-async function signOut() { "use server"; const { supabaseServer } = await import("@/lib/supabase-server"); await (await supabaseServer()).auth.signOut(); redirect(`/m/${BRAND.slug}`); }
+async function signOut() { "use server"; const { hardSignOut } = await import("@/lib/supabase-server"); await hardSignOut(); redirect(`/m/${BRAND.slug}`); }
 
 export default async function More({ searchParams }: { searchParams: Promise<{ full?: string }> }) {
   const { memberships } = await requireStaff();
